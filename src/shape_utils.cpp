@@ -10,10 +10,16 @@ std::vector<std::string_view> SplitIntoWords(std::string_view s) {
 
     while (start < s.size()) {
         // Пропускаем пробелы
-        while (start < s.size() && std::isspace(static_cast<unsigned char>(s[start]))) ++start;
-        if (start >= s.size()) break;
+        while (start < s.size() && std::isspace(static_cast<unsigned char>(s[start]))) {
+            ++start;
+        }
+        if (start >= s.size()) {
+            break;
+        }
         end = start;
-        while (end < s.size() && !std::isspace(static_cast<unsigned char>(s[end]))) ++end;
+        while (end < s.size() && !std::isspace(static_cast<unsigned char>(s[end]))) {
+            ++end;
+        }
         words.push_back(s.substr(start, end - start));
         start = end;
     }
@@ -32,9 +38,13 @@ std::optional<double> ParseDouble(std::string_view s) {
 
 // Парсит строку в вектор double
 std::optional<std::vector<double>> ParseDoubles(std::string_view s) {
-    if (s.empty()) return std::nullopt;
+    if (s.empty()) {
+        return std::nullopt;
+    }
     auto tokens = SplitIntoWords(s);
-    if (tokens.empty()) return std::nullopt;
+    if (tokens.empty()) {
+        return std::nullopt;
+    }
 
     std::vector<double> result;
     result.reserve(tokens.size());
@@ -79,6 +89,7 @@ std::optional<int> RequireIntegerAtLeast(double d, int min_value) {
 */
 std::optional<Shape> MakeCircle(const std::vector<double>& v) {
     //Ваш код здесь
+    return std::nullopt;
 }
 
 /**
@@ -89,6 +100,7 @@ std::optional<Shape> MakeCircle(const std::vector<double>& v) {
 */
 std::optional<Shape> MakeLine(const std::vector<double>& v) {
     //Ваш код здесь
+    return std::nullopt;
 }
 
 /**
@@ -99,6 +111,7 @@ std::optional<Shape> MakeLine(const std::vector<double>& v) {
 */
 std::optional<Shape> MakeTriangle(const std::vector<double>& v) {
     //Ваш код здесь
+    return std::nullopt;
 }
 
 /**
@@ -110,6 +123,7 @@ std::optional<Shape> MakeTriangle(const std::vector<double>& v) {
 */
 std::optional<Shape> MakeRectangle(const std::vector<double>& v) {
     //Ваш код здесь
+    return std::nullopt;
 }
 
 /**
@@ -125,28 +139,43 @@ std::optional<Shape> MakeRectangle(const std::vector<double>& v) {
 */
 std::optional<Shape> MakePolygon(const std::vector<double>& v) {
     //Ваш код здесь
+    return std::nullopt;
 }
 
 // Парсинг одной фигуры
 std::optional<Shape> ParseSingleShape(std::string_view token) {
     auto parts = SplitIntoWords(token);
-    if (parts.empty()) return std::nullopt;
+    if (parts.empty()) {
+        return std::nullopt;
+    }
 
     std::string_view type = parts[0];
     std::string param_str;
     for (auto i : std::views::iota(1u, parts.size())) {
-        if (!param_str.empty()) param_str += ' ';
+        if (!param_str.empty()) {
+            param_str += ' ';
+        }
         param_str += std::string(parts[i]);
     }
 
     // Выбираем конструктор по имени
-    auto get_maker = [](std::string_view t) 
-        -> std::optional<std::function<std::optional<Shape>(const std::vector<double>&)>> {
-        if (t == "circle")   return MakeCircle;
-        if (t == "line")     return MakeLine;
-        if (t == "triangle") return MakeTriangle;
-        if (t == "rectangle")return MakeRectangle;
-        if (t == "polygon")  return MakePolygon;
+    auto get_maker =
+        [](std::string_view t) -> std::optional<std::function<std::optional<Shape>(const std::vector<double> &)>> {
+        if (t == "circle") {
+            return MakeCircle;
+        }
+        if (t == "line") {
+            return MakeLine;
+        }
+        if (t == "triangle") {
+            return MakeTriangle;
+        }
+        if (t == "rectangle") {
+            return MakeRectangle;
+        }
+        if (t == "polygon") {
+            return MakePolygon;
+        }
         return std::nullopt;
     };
 
@@ -166,12 +195,18 @@ std::vector<Shape> ParseShapes(std::string_view input) {
     size_t end = 0;
     while (start < input.size()) {
         end = input.find(';', start);
-        if (end == std::string_view::npos) end = input.size();
+        if (end == std::string_view::npos) {
+            end = input.size();
+        }
 
         std::string_view token = input.substr(start, end - start);
         // Убираем пробелы по краям
-        while (!token.empty() && std::isspace(static_cast<unsigned char>(token.front()))) token.remove_prefix(1);
-        while (!token.empty() && std::isspace(static_cast<unsigned char>(token.back()))) token.remove_suffix(1);
+        while (!token.empty() && std::isspace(static_cast<unsigned char>(token.front()))) {
+            token.remove_prefix(1);
+        }
+        while (!token.empty() && std::isspace(static_cast<unsigned char>(token.back()))) {
+            token.remove_suffix(1);
+        }
 
         if (!token.empty()) {
             auto shape_opt = ParseSingleShape(token);
@@ -208,4 +243,4 @@ std::optional<size_t> FindHighestShape(std::span<const Shape> shapes) {
 
     return std::nullopt;
 }
-}
+}  // namespace geometry::utils

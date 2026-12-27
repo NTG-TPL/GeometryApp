@@ -5,8 +5,8 @@
             "label": "GCC: Build Debug",
             "type": "shell",
             "command": [
-                "mkdir ${workspaceFolder}/build ; ",
-                "cd ${workspaceFolder}/build &&",
+                "mkdir -p \"${workspaceFolder}/build\" &&",
+                "cd \"${workspaceFolder}/build\" &&",
                 "conan build -b missing -s build_type=Debug .."
             ],
             "presentation": {
@@ -21,8 +21,8 @@
             "label": "GCC: Build Release",
             "type": "shell",
             "command": [
-                "mkdir ${workspaceFolder}/build ; ",
-                "cd ${workspaceFolder}/build &&",
+                "mkdir -p \"${workspaceFolder}/build\" &&",
+                "cd \"${workspaceFolder}/build\" &&",
                 "conan build -b missing -s build_type=Release .."
             ],
             "presentation": {
@@ -32,6 +32,20 @@
             "group": {
                 "kind": "build"
             }
+        },
+        {
+            "label": "Lint: clang-tidy",
+            "type": "process",
+            "command": "run-clang-tidy-20",
+            "args": [
+                "-p",
+                "build",
+                "-j",
+                "3",
+                "-quiet",
+                "^${workspaceFolder}/src/"
+            ],
+            "problemMatcher": "$gcc"
         }
     ]
 }

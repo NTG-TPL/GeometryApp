@@ -62,6 +62,9 @@ void PerformExtraShapeAnalysis(std::span<const Shape> shapes) {
 int main() {
     std::vector<Shape> shapes = utils::ParseShapes("circle 0 0 1.5; line 1 2 3 4; polygon 0 0 2 5; triangle 0 0 1 0 0.5 1; polygon 0 0 1 2; badshape; circle 0 0 -1");
     std::println("Parsed {} shapes", shapes.size());
+    if (shapes.empty()) {
+        return 0;
+    }
 
     // Выведите индекс каждой фигуры и её высоту
 

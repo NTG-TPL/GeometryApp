@@ -255,14 +255,18 @@ private:
         double min_y = points_[0].y, max_y = points_[0].y;
 
         for (const auto &p : points_) {
-            if (p.x < min_x)
+            if (p.x < min_x) {
                 min_x = p.x;
-            if (p.x > max_x)
+            }
+            if (p.x > max_x) {
                 max_x = p.x;
-            if (p.y < min_y)
+            }
+            if (p.y < min_y) {
                 min_y = p.y;
-            if (p.y > max_y)
+            }
+            if (p.y > max_y) {
                 max_y = p.y;
+            }
         }
 
         bounding_box_ = BoundingBox{min_x, min_y, max_x, max_y};

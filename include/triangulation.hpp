@@ -71,12 +71,15 @@ struct Edge {
     }
 
     bool operator<(const Edge &other) const {
-        if (std::abs(p1.x - other.p1.x) > 1e-10)
+        if (std::abs(p1.x - other.p1.x) > 1e-10) {
             return p1.x < other.p1.x;
-        if (std::abs(p1.y - other.p1.y) > 1e-10)
+        }
+        if (std::abs(p1.y - other.p1.y) > 1e-10) {
             return p1.y < other.p1.y;
-        if (std::abs(p2.x - other.p2.x) > 1e-10)
+        }
+        if (std::abs(p2.x - other.p2.x) > 1e-10) {
             return p2.x < other.p2.x;
+        }
         return p2.y < other.p2.y;
     }
 
@@ -121,12 +124,15 @@ inline std::vector<DelaunayTriangle> DelaunayTriangulation(std::span<const Point
                 Edge e2{triangle.b, triangle.c};
                 Edge e3{triangle.c, triangle.a};
 
-                if (!polygon.erase(e1))
+                if (!polygon.erase(e1)) {
                     polygon.insert(e1);
-                if (!polygon.erase(e2))
+                }
+                if (!polygon.erase(e2)) {
                     polygon.insert(e2);
-                if (!polygon.erase(e3))
+                }
+                if (!polygon.erase(e3)) {
                     polygon.insert(e3);
+                }
             }
         }
 
