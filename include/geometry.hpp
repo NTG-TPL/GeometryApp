@@ -5,44 +5,43 @@
 #include <format>
 #include <numbers>
 #include <ranges>
+#include <span>
+#include <string_view>
+#include <utility>
 #include <variant>
 #include <vector>
 
 namespace geometry {
 
-/*
-* Добавьте к методам класса Point2D и Lines2DDyn все необходимые аттрибуты и спецификаторы
-* Важно: Возвращаемый тип и принимаемые аргументы менять не нужно
-*/
 struct Point2D {
     double x, y;
 
-    constexpr Point2D() : x(0), y(0) {}
-    constexpr Point2D(double x, double y) : x(x), y(y) {}
+    constexpr Point2D() noexcept : x(0), y(0) {}
+    constexpr Point2D(double x, double y) noexcept : x(x), y(y) {}
 
     // Comparison
-    bool operator<(const Point2D &other) { return x < other.x && y < other.y; }
-    bool operator==(const Point2D &other) {
+    [[nodiscard]] constexpr bool operator<(const Point2D &other) const noexcept { return x < other.x && y < other.y; }
+    [[nodiscard]] constexpr bool operator==(const Point2D &other) const noexcept {
         return x == other.x && y == other.y;
     }
 
     // Binary math operators
-    Point2D operator+(const Point2D &other) const{
+    [[nodiscard]] constexpr Point2D operator+(const Point2D &other) const noexcept {
         return {x + other.x, y + other.y};
     }
-    Point2D operator-(const Point2D &other) const{
+    [[nodiscard]] constexpr Point2D operator-(const Point2D &other) const noexcept {
         return {x - other.x, y - other.y};
     }
-    Point2D operator*(double value) { return {x * value, y * value}; }
-    Point2D operator/(double value) { return {x / value, y / value}; }
+    [[nodiscard]] constexpr Point2D operator*(double value) const noexcept { return {x * value, y * value}; }
+    [[nodiscard]] constexpr Point2D operator/(double value) const noexcept { return {x / value, y / value}; }
 
     // Binary geometry operations
-    double Dot(const Point2D &other) { return x * other.x + y * other.y; }
-    double Cross(const Point2D &other) { return x * other.y - y * other.x; }
-    double Length() { return std::sqrt(x * x + y * y); }
-    double DistanceTo(const Point2D &other) const { return (*this - other).Length(); }
+    [[nodiscard]] constexpr double Dot(const Point2D &other) const noexcept { return x * other.x + y * other.y; }
+    [[nodiscard]] constexpr double Cross(const Point2D &other) const noexcept { return x * other.y - y * other.x; }
+    [[nodiscard]] constexpr double Length() const noexcept { return std::sqrt(x * x + y * y); }
+    [[nodiscard]] constexpr double DistanceTo(const Point2D &other) const noexcept { return (*this - other).Length(); }
 
-    Point2D Normalize() {
+    [[nodiscard]] constexpr Point2D Normalize() const noexcept {
         const double len = Length();
         return len > 0 ? Point2D{x / len, y / len} : Point2D{0, 0};
     }
@@ -58,19 +57,22 @@ struct Lines2DDyn {
     std::vector<double> x;
     std::vector<double> y;
 
-    void Reserve(size_t n) {
+    constexpr void Reserve(size_t n) {
         x.reserve(n);
         y.reserve(n);
     }
-    void PushBack(Point2D p) {
-        x.push_back(p.x);
-        y.push_back(p.y);
-    }
-    void PushBack(double px, double py) {
+    constexpr void PushBack(Point2D p) { PushBack(p.x, p.y); }
+    constexpr void PushBack(double px, double py) {
         x.push_back(px);
         y.push_back(py);
     }
-    Point2D Front() { return {x.front(), y.front()}; }
+    constexpr void Close() {
+        if (!x.empty()) {
+            PushBack(Front());
+        }
+    }
+
+    [[nodiscard]] constexpr Point2D Front() const noexcept { return {x.front(), y.front()}; }
 };
 
 struct BoundingBox {
@@ -86,20 +88,21 @@ struct BoundingBox {
 
     [[nodiscard]] constexpr double Width() const noexcept { return max_x - min_x; }
     [[nodiscard]] constexpr double Height() const noexcept { return max_y - min_y; }
-    [[nodiscard]] constexpr Point2D Center() const noexcept { return {(min_x + max_x) / 2, (min_y + max_y) / 2}; }};
+    [[nodiscard]] constexpr Point2D Center() const noexcept { return {(min_x + max_x) / 2, (min_y + max_y) / 2}; }
+};
 
 struct Line {
     Point2D start, end;
 
     constexpr Line(Point2D start, Point2D end) noexcept : start(start), end(end) {}
 
-    [[nodiscard]] constexpr double Length() noexcept { return start.DistanceTo(end); }
-    [[nodiscard]] constexpr Point2D Direction() noexcept { return (end - start).Normalize(); }
+    [[nodiscard]] constexpr double Length() const noexcept { return start.DistanceTo(end); }
+    [[nodiscard]] constexpr Point2D Direction() const noexcept { return (end - start).Normalize(); }
     [[nodiscard]] constexpr BoundingBox BoundBox() const noexcept {
         return {std::min(start.x, end.x), std::min(start.y, end.y), std::max(start.x, end.x), std::max(start.y, end.y)};
     }
     [[nodiscard]] constexpr double Height() const noexcept { return std::max(start.y, end.y); }
-    [[nodiscard]] constexpr Point2D Center() noexcept { return (start + end) / 2.0; }
+    [[nodiscard]] constexpr Point2D Center() const noexcept { return (start + end) / 2.0; }
 
     [[nodiscard]] constexpr std::array<Point2D, 2> Vertices() const noexcept {
         return {Point2D{start.x, start.y}, {end.x, end.y}};
@@ -144,7 +147,7 @@ struct Rectangle {
                 {bottom_left.x, bottom_left.y + height}};
     }
     [[nodiscard]] constexpr double Height() const noexcept { return bottom_left.y + height; }
-    [[nodiscard]] constexpr Point2D Center() noexcept { return bottom_left + (Point2D{width, height} / 2.0); }
+    [[nodiscard]] constexpr Point2D Center() const noexcept { return bottom_left + (Point2D{width, height} / 2.0); }
 
     [[nodiscard]] constexpr Lines2D<5> Lines() const noexcept {
         return {{bottom_left.x, bottom_left.x, bottom_left.x + width, bottom_left.x + width, bottom_left.x},
@@ -157,10 +160,10 @@ struct RegularPolygon {
     double radius;
     int sides;
 
-    constexpr RegularPolygon(Point2D center, double radius, int sides)
+    constexpr RegularPolygon(Point2D center, double radius, int sides) noexcept
         : center_p(center), radius(radius), sides(sides) {}
 
-    std::vector<Point2D> Vertices() const {
+    [[nodiscard]] constexpr std::vector<Point2D> Vertices() const {
         std::vector<Point2D> points;
         points.reserve(sides);
 
@@ -177,14 +180,14 @@ struct RegularPolygon {
     [[nodiscard]] constexpr double Height() const noexcept { return center_p.y + radius; }
     [[nodiscard]] constexpr Point2D Center() const noexcept { return center_p; }
 
-    [[nodiscard]] constexpr Lines2DDyn Lines() {
+    [[nodiscard]] constexpr Lines2DDyn Lines() const {
         auto verts = Vertices();
         Lines2DDyn lines;
         lines.Reserve(verts.size() + 1);
         for (const auto &p : verts) {
             lines.PushBack(p);
         }
-        lines.PushBack(lines.Front());
+        lines.Close();
         return lines;
     }
 };
@@ -218,14 +221,16 @@ struct Circle {
             double angle = 2 * std::numbers::pi * i / N;
             lines.PushBack(center_p.x + radius * std::cos(angle), center_p.y + radius * std::sin(angle));
         }
-        lines.PushBack(lines.Front());
+        lines.Close();
         return lines;
     }
 };
 
 class Polygon {
 public:
-    constexpr Polygon(std::vector<Point2D> points) noexcept : points_(std::move(points)) { CalculateBoundBox(); }
+    explicit constexpr Polygon(std::vector<Point2D> points) noexcept : points_(std::move(points)) {
+        CalculateBoundBox();
+    }
 
     [[nodiscard]] constexpr BoundingBox BoundBox() const noexcept { return bounding_box_; }
     [[nodiscard]] constexpr double Height() const noexcept {
@@ -245,12 +250,16 @@ public:
         for (const auto &p : points_) {
             lines.PushBack(p);
         }
-        lines.PushBack(lines.Front());
+        lines.Close();
         return lines;
     }
 
 private:
-    void CalculateBoundBox() {
+    constexpr void CalculateBoundBox() noexcept {
+        if (points_.empty()) {
+            bounding_box_ = {};
+            return;
+        }
         double min_x = points_[0].x, max_x = points_[0].x;
         double min_y = points_[0].y, max_y = points_[0].y;
 
@@ -281,10 +290,10 @@ using Shape = std::variant<Line, Triangle, Rectangle, RegularPolygon, Circle, Po
 
 template <>
 struct std::formatter<geometry::Point2D> {
-    constexpr auto parse(std::format_parse_context &ctx) { return ctx.begin(); }
+    [[nodiscard]] constexpr auto parse(std::format_parse_context &ctx) const noexcept { return ctx.begin(); }
 
     template <typename FormatContext>
-    auto format(const geometry::Point2D &p, FormatContext &ctx) {
+    [[nodiscard]] auto format(const geometry::Point2D &p, FormatContext &ctx) const {
         return format_to(ctx.out(), "({:.2f}, {:.2f})", p.x, p.y);
     }
 };
@@ -292,48 +301,56 @@ template <>
 struct std::formatter<std::vector<geometry::Point2D>> {
     bool use_new_line = false;
 
-    constexpr auto parse(std::format_parse_context &ctx) {
-        auto it = ctx.begin();
-
-        /* ваш код здесь */
-
-        return it;
+    [[nodiscard]] constexpr auto parse(std::format_parse_context &ctx) {
+        constexpr std::string_view spec = "new_line";
+        const auto it = ctx.begin();
+        const std::string_view options{it, ctx.end()};
+        use_new_line = options.starts_with(spec);
+        const auto end = use_new_line ? it + spec.size() : it;
+        if (end != ctx.end() && *end != '}') {
+            throw std::format_error("Expected an empty format specifier or new_line");
+        }
+        return end;
     }
 
     template <typename FormatContext>
-    auto format(const std::vector<geometry::Point2D> &v, FormatContext &ctx) {
-
-        /* ваш код здесь */
-        return ctx.out();
+    [[nodiscard]] auto format(const std::vector<geometry::Point2D> &points, FormatContext &ctx) const {
+        auto out = ctx.out();
+        std::string_view separator = use_new_line ? "\n\t" : "";
+        std::ranges::for_each(points, [&](const auto &point) {
+            out = std::format_to(out, "{}{}", separator, point);
+            separator = use_new_line ? "\n\t" : ", ";
+        });
+        return out;
     }
 };
 
 template <>
 struct std::formatter<geometry::Line> {
-    constexpr auto parse(std::format_parse_context &ctx) { return ctx.begin(); }
+    [[nodiscard]] constexpr auto parse(std::format_parse_context &ctx) const noexcept { return ctx.begin(); }
 
     template <typename FormatContext>
-    auto format(const geometry::Line &l, FormatContext &ctx) {
+    [[nodiscard]] auto format(const geometry::Line &l, FormatContext &ctx) const {
         return std::format_to(ctx.out(), "Line({}, {})", l.start, l.end);
     }
 };
 
 template <>
 struct std::formatter<geometry::Circle> {
-    constexpr auto parse(std::format_parse_context &ctx) { return ctx.begin(); }
+    [[nodiscard]] constexpr auto parse(std::format_parse_context &ctx) const noexcept { return ctx.begin(); }
 
     template <typename FormatContext>
-    auto format(const geometry::Circle &c, FormatContext &ctx) {
+    [[nodiscard]] auto format(const geometry::Circle &c, FormatContext &ctx) const {
         return std::format_to(ctx.out(), "Circle(center={}, r={:.2f})", c.center_p, c.radius);
     }
 };
 
 template <>
 struct std::formatter<geometry::Rectangle> {
-    constexpr auto parse(std::format_parse_context &ctx) { return ctx.begin(); }
+    [[nodiscard]] constexpr auto parse(std::format_parse_context &ctx) const noexcept { return ctx.begin(); }
 
     template <typename FormatContext>
-    auto format(const geometry::Rectangle &r, FormatContext &ctx) {
+    [[nodiscard]] auto format(const geometry::Rectangle &r, FormatContext &ctx) const {
         return std::format_to(ctx.out(), "Rectangle(bottom_left={}, w={:.2f}, h={:.2f})", r.bottom_left, r.width,
                               r.height);
     }
@@ -341,29 +358,29 @@ struct std::formatter<geometry::Rectangle> {
 
 template <>
 struct std::formatter<geometry::RegularPolygon> {
-    constexpr auto parse(std::format_parse_context &ctx) { return ctx.begin(); }
+    [[nodiscard]] constexpr auto parse(std::format_parse_context &ctx) const noexcept { return ctx.begin(); }
 
     template <typename FormatContext>
-    auto format(const geometry::RegularPolygon &p, FormatContext &ctx) {
+    [[nodiscard]] auto format(const geometry::RegularPolygon &p, FormatContext &ctx) const {
         return std::format_to(ctx.out(), "RegularPolygon(center={}, r={:.2f}, sides={})", p.center_p, p.radius,
                               p.sides);
     }
 };
 template <>
 struct std::formatter<geometry::Triangle> {
-    constexpr auto parse(std::format_parse_context &ctx) { return ctx.begin(); }
+    [[nodiscard]] constexpr auto parse(std::format_parse_context &ctx) const noexcept { return ctx.begin(); }
 
     template <typename FormatContext>
-    auto format(const geometry::Triangle &t, FormatContext &ctx) {
+    [[nodiscard]] auto format(const geometry::Triangle &t, FormatContext &ctx) const {
         return std::format_to(ctx.out(), "Triangle({}, {}, {})", t.a, t.b, t.c);
     }
 };
 template <>
 struct std::formatter<geometry::Polygon> {
-    constexpr auto parse(std::format_parse_context &ctx) { return ctx.begin(); }
+    [[nodiscard]] constexpr auto parse(std::format_parse_context &ctx) const noexcept { return ctx.begin(); }
 
     template <typename FormatContext>
-    auto format(const geometry::Polygon &poly, FormatContext &ctx) {
+    [[nodiscard]] auto format(const geometry::Polygon &poly, FormatContext &ctx) const {
         auto out = ctx.out();
         out = std::format_to(out, "Polygon[{} points]: [", poly.Vertices().size());
 

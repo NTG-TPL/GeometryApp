@@ -1,6 +1,8 @@
 #pragma once
 #include "geometry.hpp"
+#include "intersections.hpp"
 #include <algorithm>
+#include <limits>
 #include <optional>
 #include <variant>
 
@@ -187,8 +189,10 @@ struct PointInShapeVisitor {
     }
 
     bool operator()(const Rectangle &rect) const {
-        return point.x >= rect.bottom_left.x && point.x <= rect.bottom_left.x + rect.width &&
-               point.y >= rect.bottom_left.y && point.y <= rect.bottom_left.y + rect.height;
+        return point.x >= rect.bottom_left.x &&
+               point.x <= rect.bottom_left.x + rect.width &&
+               point.y >= rect.bottom_left.y &&
+               point.y <= rect.bottom_left.y + rect.height;
     }
 
     bool operator()(const RegularPolygon &polygon) const {
@@ -223,8 +227,11 @@ struct ShapeToShapeDistanceVisitor {
     }
 
     std::optional<double> operator()(const Line &l1, const Line &l2) const {
-        std::vector<double> distances = {queries::DistanceVisitor{l1.start}(l2), queries::DistanceVisitor{l1.end}(l2),
-                                         queries::DistanceVisitor{l2.start}(l1), queries::DistanceVisitor{l2.end}(l1)};
+        if (intersections::IntersectionVisitor{}(l1, l2)) {
+            return 0.0;
+        }
+        const std::array distances = {queries::DistanceVisitor{l1.start}(l2), queries::DistanceVisitor{l1.end}(l2),
+                                      queries::DistanceVisitor{l2.start}(l1), queries::DistanceVisitor{l2.end}(l1)};
         return *std::ranges::min_element(distances);
     }
 
@@ -235,38 +242,24 @@ struct ShapeToShapeDistanceVisitor {
     }
 };
 
-
-/*
-* Функции-помощники
-*/
-inline double DistanceToPoint(const Shape &shape, const Point2D &point) {
-
-    /* ваш код с PointToShapeDistanceVisitor здесь*/
-    return 0.0;
+[[nodiscard]] inline double DistanceToPoint(const Shape &shape, const Point2D &point) {
+    return std::visit(PointToShapeDistanceVisitor{point}, shape);
 }
 
-inline BoundingBox GetBoundBox(const Shape &shape) {
-
-    /* ваш код с использованием метода BoundBox() здесь */
-    return {};
+[[nodiscard]] constexpr BoundingBox GetBoundBox(const Shape &shape) {
+    return std::visit([](const auto &figure) { return figure.BoundBox(); }, shape);
 }
 
-inline double GetHeight(const Shape &shape) {
-
-    /* ваш код с использованием метода Height() здесь */
-    return 0.0;
+[[nodiscard]] constexpr double GetHeight(const Shape &shape) {
+    return std::visit([](const auto &figure) { return figure.Height(); }, shape);
 }
 
-inline bool BoundingBoxesOverlap(const Shape &shape1, const Shape &shape2) {
-   BoundingBox bb1 = GetBoundBox(shape1);
-    BoundingBox bb2 = GetBoundBox(shape2);
-    return bb1.Overlaps(bb2);
+[[nodiscard]] constexpr bool BoundingBoxesOverlap(const Shape &shape1, const Shape &shape2) {
+    return GetBoundBox(shape1).Overlaps(GetBoundBox(shape2));
 }
 
-std::optional<double> DistanceBetweenShapes(const Shape &shape1, const Shape &shape2) {
-
-    /* ваш код с ShapeToShapeDistanceVisitor здесь*/
-    return std::nullopt;
+[[nodiscard]] inline std::optional<double> DistanceBetweenShapes(const Shape &shape1, const Shape &shape2) {
+    return std::visit(ShapeToShapeDistanceVisitor{}, shape1, shape2);
 }
 
 }  // namespace geometry::queries
