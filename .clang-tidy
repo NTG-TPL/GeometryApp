@@ -17,7 +17,6 @@ CheckOptions:
   readability-identifier-naming.VariableCase: lower_case
 
   readability-identifier-naming.StructIgnoredRegexp: '^formatter$'
-  readability-identifier-naming.MethodIgnoredRegexp: '^(parse|format|vertices|point_in_polygon_ray_casting)$'
+  readability-identifier-naming.MethodIgnoredRegexp: '^(parse|format)$'
   readability-identifier-naming.PrivateMemberIgnoredRegexp: '^(points_|bounding_box_)$'
   readability-identifier-naming.ParameterIgnoredRegexp: '^N$'
-  readability-identifier-naming.VariableIgnoredRegexp: '^centerDistance$'

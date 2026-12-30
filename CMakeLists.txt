@@ -11,8 +11,7 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
     add_compile_options(-fmax-errors=1)
 
     # Игнорируем ошибки matplotplusplus
-    add_compile_options($<$<CXX_COMPILER_ID:GNU,Clang>:-Wno-deprecated-declarations>
-)
+    add_compile_options($<$<CXX_COMPILER_ID:GNU,Clang>:-Wno-deprecated-declarations>)
 endif()
 
 # Ищем необходимые библиотеки
@@ -37,16 +36,10 @@ file(GLOB SRC_FILES "${CMAKE_SOURCE_DIR}/src/*.cpp")
 list(REMOVE_ITEM SRC_FILES "${CMAKE_SOURCE_DIR}/src/main.cpp")
 
 # Создаём статическую библиотеку
-add_library(${PROJECT_NAME}_imp STATIC "${CMAKE_SOURCE_DIR}/src/main.cpp" ${SRC_FILES} ${HEADER_FILES})
+add_library(${PROJECT_NAME}_imp STATIC ${SRC_FILES} ${HEADER_FILES})
 
-# Добавляем в проект используемые сторонние библиотеки
-target_include_directories(${PROJECT_NAME}_imp
-    PUBLIC
-        ${CMAKE_CURRENT_SOURCE_DIR}/include
-    # Помечаем используемые сторонние библиотеки как external, чтобы игнорировать их сообщения об ошибках
-    SYSTEM PUBLIC
-        ${CPM_PACKAGE_NAME_INCLUDE_DIRS}
-)
+target_include_directories(${PROJECT_NAME}_imp PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
+set_property(TARGET matplot PROPERTY SYSTEM TRUE)
 target_link_libraries(${PROJECT_NAME}_imp PRIVATE matplot)
 
 # Создаём исполняемый таргет и линкуем к нему статическую библиотеку
@@ -61,8 +54,7 @@ target_link_libraries(${PROJECT_NAME} PRIVATE ${PROJECT_NAME}_imp)
 file(GLOB TEST_SRC_FILES "${CMAKE_SOURCE_DIR}/tests/*.cpp")
 
 add_executable(unit_tests "${TEST_SRC_FILES}")
-target_link_libraries(unit_tests PRIVATE ${PROJECT_NAME}_imp GTest::GTest GTest::Main)
-target_include_directories(unit_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
+target_link_libraries(unit_tests PRIVATE ${PROJECT_NAME}_imp GTest::gtest)
 
 # Включаем тестирование
 enable_testing()
