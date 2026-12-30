@@ -1,86 +1,85 @@
 #include "visualization.hpp"
-#include "geometry.hpp"
-
+#include "queries.hpp"
 #include <matplot/matplot.h>
-#include <print>
+#include <memory>
+#include <stdexcept>
 
 namespace geometry::visualization {
+namespace {
 
-template <class... Ts>
-struct Multilambda : Ts... {
-    using Ts::operator()...;
-};
-auto DrawConfig()
-{
-    using namespace geometry;
-    using namespace matplot;
+// clang-format off
+constexpr unsigned int figure_size   = 900;
+constexpr float line_width           = 2.0f;
+constexpr float label_font_size      = 14.0f;
+constexpr auto line_color            = "yellow";
+constexpr auto triangle_color        = "blue";
+constexpr auto rectangle_color       = "green";
+constexpr auto regular_polygon_color = "magenta";
+constexpr auto circle_color          = "red";
+constexpr auto label_color           = "black";
+constexpr auto outline_color         = "cyan";
+// clang-format on
 
-    // Disable gnuplot warnings
-    auto f = figure(false);
-    f->backend()->run_command("unset warnings");
-    f->ioff();
-    f->size(900, 900);
-
-    hold(on);     // Multiple plots mode
-    axis(equal);  // Squre view
-    grid(on);     // Enable grid by default
-    return f;
+auto DrawConfig() {
+    auto figure = std::make_shared<matplot::figure_type>(true);
+    figure->backend(matplot::create_backend<matplot::backend::gnuplot>());
+    figure->backend()->run_command("unset warnings");
+    figure->size(figure_size, figure_size);
+    figure->current_axes()->hold(true);
+    figure->current_axes()->axis(matplot::equal);
+    figure->current_axes()->grid(true);
+    return figure;
 }
 
-void Draw(std::span<geometry::Shape> shapes) {
-    using namespace geometry;
-    using namespace matplot;
-    const auto& fh = DrawConfig();
-    for (const auto &[index, shape] : std::ranges::views::enumerate(shapes)) {
-        /**
-         * @brief Для каждой фигуры примените `std::visit` с помощью мульти-лямбдs (Multilambda),
-         *    которая обрабатывает каждый возможный тип фигуры отдельно.
-         *    Внутри каждой лямбды:
-         *    - Вызовите метод `.Lines()` у фигуры — он возвращает структуру с двумя векторами:
-         *      `.x` и `.y`, содержащими координаты точек для отрисовки.
-         *    - Передайте эти координаты в функцию `plot(lines.x, lines.y)`.
-         *    - Настройте внешний вид линии: установите толщину `.line_width(2)` и задайте цвет `.color()`:
-         *        • Line      → "yellow"
-         *        • Triangle  → "blue"
-         *        • Rectangle → "green"
-         *        • RegularPolygon → "magenta"
-         *        • Circle    → "red"
-         *        • Polygon   → "cyan"
-         * 
-         */
-
-        //ваш код тут
-        // Add shape number
-        const auto center = shape.visit([](auto &&s) { return s.Center(); });
-        auto t = text(center.x, center.y, std::to_string(index));
-        t->font_size(14);
-        t->color("black");
+void Display(const matplot::figure_handle &figure, const std::string &filename) {
+    if (filename.empty()) {
+        figure->show();
+    } else if (!figure->save(filename)) {
+        throw std::runtime_error("Cannot save " + filename);
     }
-
-    // Display plot
-    fh->show();
 }
 
-void Draw(std::span<const geometry::triangulation::DelaunayTriangle> triangles) {
-    using namespace geometry;
-    using namespace matplot;
-    
-    const auto& fh = DrawConfig();
+void Plot(const matplot::axes_handle &axes, const auto &figure, const char *color) {
+    const auto lines = figure.Lines();
+    axes->plot(lines.x, lines.y)->line_width(line_width).color(color);
+}
 
-    for (const auto &[index, d_triangle] : std::ranges::views::enumerate(triangles)) {
-        const geometry::Triangle tri{d_triangle.a, d_triangle.b, d_triangle.c};
-        const auto lines = tri.Lines();
-        plot(lines.x, lines.y)->line_width(2).color("cyan");
+void Label(const matplot::axes_handle &axes, Point2D center, size_t index) {
+    auto label = axes->text(center.x, center.y, std::to_string(index));
+    label->font_size(label_font_size);
+    label->color(label_color);
+}
 
-        // Add triangle number
-        const auto center = tri.Center();
-        auto t = text(center.x, center.y, std::to_string(index));
-        t->font_size(14);
-        t->color("black");
-    }
+}  // namespace
 
-    // Display plot
-    fh->show();
+void Draw(std::span<const Shape> shapes, const std::string &filename) {
+    const auto figure = DrawConfig();
+    const auto axes = figure->current_axes();
+    const auto plot_shape =
+        queries::Multilambda{[&](const Line &line) { Plot(axes, line, line_color); },
+                             [&](const Triangle &triangle) { Plot(axes, triangle, triangle_color); },
+                             [&](const Rectangle &rectangle) { Plot(axes, rectangle, rectangle_color); },
+                             [&](const RegularPolygon &polygon) { Plot(axes, polygon, regular_polygon_color); },
+                             [&](const Circle &circle) { Plot(axes, circle, circle_color); },
+                             [&](const Polygon &polygon) { Plot(axes, polygon, outline_color); }};
+    std::ranges::for_each(shapes | std::views::enumerate, [&](const auto &entry) {
+        const auto &[index, shape] = entry;
+        std::visit(plot_shape, shape);
+        Label(axes, std::visit([](const auto &value) { return value.Center(); }, shape), index);
+    });
+    Display(figure, filename);
+}
+
+void Draw(std::span<const triangulation::DelaunayTriangle> triangles, const std::string &filename) {
+    const auto figure = DrawConfig();
+    const auto axes = figure->current_axes();
+    std::ranges::for_each(triangles | std::views::enumerate, [&](const auto &entry) {
+        const auto &[index, triangle] = entry;
+        const Triangle shape{triangle.a, triangle.b, triangle.c};
+        Plot(axes, shape, outline_color);
+        Label(axes, shape.Center(), index);
+    });
+    Display(figure, filename);
 }
 
 }  // namespace geometry::visualization

@@ -1,173 +1,170 @@
 #pragma once
 #include "geometry.hpp"
 #include <algorithm>
+#include <array>
+#include <expected>
 #include <format>
+#include <map>
+#include <new>
+#include <ranges>
 #include <set>
-#include <vector>
 #include <stdexcept>
+#include <string_view>
+#include <tuple>
+#include <vector>
 
 namespace geometry::triangulation {
+namespace detail {
+
+using geometry::detail::Orientation;
+
+}  // namespace detail
 
 struct DelaunayTriangle {
     Point2D a, b, c;
 
-    DelaunayTriangle(Point2D a, Point2D b, Point2D c) : a(a), b(b), c(c) {}
+    constexpr DelaunayTriangle(Point2D a, Point2D b, Point2D c) noexcept : a(a), b(b), c(c) {}
 
-    bool ContainsPoint(const Point2D &p) const {
-        Point2D center = Circumcenter();
-        double radius = Circumradius();
-        return center.DistanceTo(p) <= radius + 1e-10;
+    [[nodiscard]] constexpr bool ContainsPoint(const Point2D &p) const noexcept {
+        const auto squared = [p](Point2D vertex) {
+            const long double x = static_cast<long double>(vertex.x) - p.x;
+            const long double y = static_cast<long double>(vertex.y) - p.y;
+            return x * x + y * y;
+        };
+        const auto determinant = squared(a) * detail::Orientation(p, b, c) +
+                                 squared(b) * detail::Orientation(p, c, a) +
+                                 squared(c) * detail::Orientation(p, a, b);
+        return detail::Orientation(a, b, c) > 0 ? determinant >= 0 : determinant <= 0;
     }
 
-    Point2D Circumcenter() const {
-        double d = 2 * (a.x * (b.y - c.y) + b.x * (c.y - a.y) + c.x * (a.y - b.y));
-        if (std::abs(d) < 1e-10) {
-            return {(a.x + b.x + c.x) / 3, (a.y + b.y + c.y) / 3};
+    [[nodiscard]] constexpr Point2D Circumcenter() const noexcept {
+        const auto ab = b - a;
+        const auto ac = c - a;
+        const double determinant = 2 * ab.Cross(ac);
+        if (determinant == 0) {
+            return (a + b + c) / Triangle::vertex_count;
         }
-
-        double ux = ((a.x * a.x + a.y * a.y) * (b.y - c.y) + (b.x * b.x + b.y * b.y) * (c.y - a.y) +
-                     (c.x * c.x + c.y * c.y) * (a.y - b.y)) /
-                    d;
-
-        double uy = ((a.x * a.x + a.y * a.y) * (c.x - b.x) + (b.x * b.x + b.y * b.y) * (a.x - c.x) +
-                     (c.x * c.x + c.y * c.y) * (b.x - a.x)) /
-                    d;
-
-        return {ux, uy};
+        const double ab_squared = ab.Dot(ab);
+        const double ac_squared = ac.Dot(ac);
+        return a + Point2D{ab_squared * ac.y - ac_squared * ab.y, ac_squared * ab.x - ab_squared * ac.x} / determinant;
     }
 
-    double Circumradius() const {
-        Point2D center = Circumcenter();
-        return center.DistanceTo(a);
+    [[nodiscard]] constexpr double Circumradius() const noexcept { return Circumcenter().DistanceTo(a); }
+
+    [[nodiscard]] constexpr bool SharesEdge(const DelaunayTriangle &other) const noexcept {
+        constexpr double coordinate_tolerance = 1e-10;
+        const auto others = other.Vertices();
+        return std::ranges::count_if(Vertices(), [&](Point2D point) {
+                   return std::ranges::any_of(others, [&](Point2D candidate) {
+                       return std::abs(point.x - candidate.x) < coordinate_tolerance &&
+                              std::abs(point.y - candidate.y) < coordinate_tolerance;
+                   });
+               }) == Line::vertex_count;
     }
 
-    bool SharesEdge(const DelaunayTriangle &other) const {
-        std::vector<Point2D> this_points = {a, b, c};
-        std::vector<Point2D> other_points = {other.a, other.b, other.c};
-
-        int shared_count = 0;
-        for (const Point2D &p1 : this_points) {
-            for (const Point2D &p2 : other_points) {
-                if (std::abs(p1.x - p2.x) < 1e-10 && std::abs(p1.y - p2.y) < 1e-10) {
-                    shared_count++;
-                    break;
-                }
-            }
-        }
-
-        return shared_count == 2;
-    }
-
-    std::vector<Point2D> vertices() const { return {a, b, c}; }
+    [[nodiscard]] constexpr std::array<Point2D, Triangle::vertex_count> Vertices() const noexcept { return {a, b, c}; }
 };
 
 struct Edge {
     Point2D p1, p2;
 
-    Edge(Point2D p1, Point2D p2) : p1(p1), p2(p2) {
+    constexpr Edge(Point2D p1, Point2D p2) noexcept : p1(p1), p2(p2) {
         if (p1.x > p2.x || (p1.x == p2.x && p1.y > p2.y)) {
             std::swap(this->p1, this->p2);
         }
     }
 
-    bool operator<(const Edge &other) const {
-        if (std::abs(p1.x - other.p1.x) > 1e-10)
-            return p1.x < other.p1.x;
-        if (std::abs(p1.y - other.p1.y) > 1e-10)
-            return p1.y < other.p1.y;
-        if (std::abs(p2.x - other.p2.x) > 1e-10)
-            return p2.x < other.p2.x;
-        return p2.y < other.p2.y;
+    [[nodiscard]] constexpr bool operator<(const Edge &other) const noexcept {
+        return std::tie(p1.x, p1.y, p2.x, p2.y) < std::tie(other.p1.x, other.p1.y, other.p2.x, other.p2.y);
     }
 
-    bool operator==(const Edge &other) const {
-        return std::abs(p1.x - other.p1.x) < 1e-10 && std::abs(p1.y - other.p1.y) < 1e-10 &&
-               std::abs(p2.x - other.p2.x) < 1e-10 && std::abs(p2.y - other.p2.y) < 1e-10;
-    }
+    [[nodiscard]] constexpr bool operator==(const Edge &) const noexcept = default;
 };
 
-//Ваш код здесь
-inline std::vector<DelaunayTriangle> DelaunayTriangulation(std::span<const Point2D> points) {
-   if (points.size() < 3) {
-        throw std::logic_error("At least three points are required for triangulation.");
+namespace detail {
+
+inline void Toggle(std::set<Edge> &boundary, const Edge &edge) {
+    if (!boundary.erase(edge)) {
+        boundary.insert(edge);
     }
+}
 
-    auto [minX, maxX] =
-        std::minmax_element(points.begin(), points.end(), [](const Point2D &a, const Point2D &b) { return a.x < b.x; });
-    auto [minY, maxY] =
-        std::minmax_element(points.begin(), points.end(), [](const Point2D &a, const Point2D &b) { return a.y < b.y; });
-
-    double dx = maxX->x - minX->x;
-    double dy = maxY->y - minY->y;
-    double dmax = std::max(dx, dy);
-    Point2D center = {(minX->x + maxX->x) / 2, (minY->y + maxY->y) / 2};
-
-    Point2D super1 = {center.x - 20 * dmax, center.y - dmax};
-    Point2D super2 = {center.x, center.y + 20 * dmax};
-    Point2D super3 = {center.x + 20 * dmax, center.y - dmax};
-
-    std::vector<DelaunayTriangle> triangles;
-    triangles.emplace_back(super1, super2, super3);
-
-    for (const Point2D &point : points) {
-        std::vector<DelaunayTriangle> bad_triangles;
-        std::set<Edge> polygon;
-
-        for (const auto &triangle : triangles) {
-            if (triangle.ContainsPoint(point)) {
-                bad_triangles.push_back(triangle);
-
-                Edge e1{triangle.a, triangle.b};
-                Edge e2{triangle.b, triangle.c};
-                Edge e3{triangle.c, triangle.a};
-
-                if (!polygon.erase(e1))
-                    polygon.insert(e1);
-                if (!polygon.erase(e2))
-                    polygon.insert(e2);
-                if (!polygon.erase(e3))
-                    polygon.insert(e3);
+inline void InsertPoint(std::vector<DelaunayTriangle> &triangles, Point2D point) {
+    std::map<Edge, Point2D> hull;
+    std::set<Edge> boundary;
+    std::erase_if(triangles, [&](const DelaunayTriangle &triangle) {
+        const bool remove = triangle.ContainsPoint(point);
+        const auto visit = [&](Edge edge, Point2D opposite) {
+            if (!hull.erase(edge)) {
+                hull.emplace(edge, opposite);
             }
+            if (remove) {
+                Toggle(boundary, edge);
+            }
+        };
+        visit({triangle.a, triangle.b}, triangle.c);
+        visit({triangle.b, triangle.c}, triangle.a);
+        visit({triangle.c, triangle.a}, triangle.b);
+        return remove;
+    });
+
+    std::ranges::for_each(hull, [&](const auto &entry) {
+        const auto &[edge, opposite] = entry;
+        const auto side = Orientation(edge.p1, edge.p2, point);
+        if (side != 0 && (side > 0) != (Orientation(edge.p1, edge.p2, opposite) > 0)) {
+            Toggle(boundary, edge);
         }
-
-        std::erase_if(triangles, [&bad_triangles](const DelaunayTriangle &t) {
-                                           return std::find_if(bad_triangles.begin(), bad_triangles.end(),
-                                                               [&t](const DelaunayTriangle &bad) {
-                                                                   return std::abs(t.a.x - bad.a.x) < 1e-10 &&
-                                                                          std::abs(t.a.y - bad.a.y) < 1e-10 &&
-                                                                          std::abs(t.b.x - bad.b.x) < 1e-10 &&
-                                                                          std::abs(t.b.y - bad.b.y) < 1e-10 &&
-                                                                          std::abs(t.c.x - bad.c.x) < 1e-10 &&
-                                                                          std::abs(t.c.y - bad.c.y) < 1e-10;
-                                                               }) != bad_triangles.end();
-                                       });
-
-        for (const Edge &edge : polygon) {
+    });
+    std::ranges::for_each(boundary, [&](const Edge &edge) {
+        if (Orientation(edge.p1, edge.p2, point) != 0) {
             triangles.emplace_back(edge.p1, edge.p2, point);
         }
-    }
-    std::erase_if(triangles, [&super1, &super2, &super3](const DelaunayTriangle &t) {
-                           return (std::abs(t.a.x - super1.x) < 1e-10 && std::abs(t.a.y - super1.y) < 1e-10) ||
-                                  (std::abs(t.a.x - super2.x) < 1e-10 && std::abs(t.a.y - super2.y) < 1e-10) ||
-                                  (std::abs(t.a.x - super3.x) < 1e-10 && std::abs(t.a.y - super3.y) < 1e-10) ||
-                                  (std::abs(t.b.x - super1.x) < 1e-10 && std::abs(t.b.y - super1.y) < 1e-10) ||
-                                  (std::abs(t.b.x - super2.x) < 1e-10 && std::abs(t.b.y - super2.y) < 1e-10) ||
-                                  (std::abs(t.b.x - super3.x) < 1e-10 && std::abs(t.b.y - super3.y) < 1e-10) ||
-                                  (std::abs(t.c.x - super1.x) < 1e-10 && std::abs(t.c.y - super1.y) < 1e-10) ||
-                                  (std::abs(t.c.x - super2.x) < 1e-10 && std::abs(t.c.y - super2.y) < 1e-10) ||
-                                  (std::abs(t.c.x - super3.x) < 1e-10 && std::abs(t.c.y - super3.y) < 1e-10);
-                       });
-
-    return triangles;
+    });
 }
+
+}  // namespace detail
+
+[[nodiscard]] inline std::expected<std::vector<DelaunayTriangle>, std::string_view>
+DelaunayTriangulation(std::span<const Point2D> points) noexcept try {
+    if (points.size() < Triangle::vertex_count) {
+        return std::unexpected("At least three points are required for triangulation.");
+    }
+    if (!std::ranges::all_of(points, [](Point2D p) { return std::isfinite(p.x) && std::isfinite(p.y); })) {
+        return std::unexpected("Coordinates must be finite.");
+    }
+
+    std::vector<Point2D> vertices(points.begin(), points.end());
+    std::ranges::sort(vertices);
+    vertices.erase(std::ranges::unique(vertices).begin(), vertices.end());
+    if (vertices.size() < Triangle::vertex_count) {
+        return std::unexpected("At least three distinct points are required for triangulation.");
+    }
+    constexpr size_t third_vertex_index = Triangle::vertex_count - 1;
+    const auto third = std::ranges::find_if(vertices | std::views::drop(third_vertex_index), [&](Point2D point) {
+        return detail::Orientation(vertices[0], vertices[1], point) != 0;
+    });
+    if (third == vertices.end()) {
+        return std::unexpected("The points are collinear.");
+    }
+    std::ranges::iter_swap(vertices.begin() + third_vertex_index, third);
+    std::vector<DelaunayTriangle> triangles{{vertices[0], vertices[1], vertices[third_vertex_index]}};
+    std::ranges::for_each(vertices | std::views::drop(Triangle::vertex_count),
+                          [&](Point2D point) { detail::InsertPoint(triangles, point); });
+    return triangles;
+} catch (const std::bad_alloc &) {
+    return std::unexpected("Not enough memory for triangulation.");
+} catch (const std::length_error &) {
+    return std::unexpected("Triangulation is too large.");
+}
+
 }  // namespace geometry::triangulation
 
 template <>
 struct std::formatter<geometry::triangulation::DelaunayTriangle> {
-    constexpr auto parse(std::format_parse_context &ctx) { return ctx.begin(); }
+    [[nodiscard]] constexpr auto parse(std::format_parse_context &ctx) const noexcept { return ctx.begin(); }
 
     template <typename FormatContext>
-    auto format(const geometry::triangulation::DelaunayTriangle &t, FormatContext &ctx) const {
+    [[nodiscard]] auto format(const geometry::triangulation::DelaunayTriangle &t, FormatContext &ctx) const {
         return std::format_to(ctx.out(), "DelaunayTriangle({}, {}, {})", t.a, t.b, t.c);
     }
 };

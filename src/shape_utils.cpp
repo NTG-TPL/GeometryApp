@@ -1,211 +1,147 @@
 #include "shape_utils.hpp"
+#include "queries.hpp"
+#include <algorithm>
+#include <charconv>
+#include <cmath>
 #include <functional>
+#include <limits>
+#include <ranges>
 
 namespace geometry::utils {
-// Разбивает строку на слова (по пробелам), игнорируя лишние пробелы
-std::vector<std::string_view> SplitIntoWords(std::string_view s) {
-    std::vector<std::string_view> words;
-    size_t start = 0;
-    size_t end = 0;
+namespace {
 
-    while (start < s.size()) {
-        // Пропускаем пробелы
-        while (start < s.size() && std::isspace(static_cast<unsigned char>(s[start]))) ++start;
-        if (start >= s.size()) break;
-        end = start;
-        while (end < s.size() && !std::isspace(static_cast<unsigned char>(s[end]))) ++end;
-        words.push_back(s.substr(start, end - start));
-        start = end;
-    }
-    return words;
+constexpr size_t point_coordinates = 2;
+constexpr size_t circle_parameters = 3;
+constexpr size_t line_parameters = point_coordinates * Line::vertex_count;
+constexpr size_t triangle_parameters = point_coordinates * Triangle::vertex_count;
+constexpr size_t rectangle_parameters = 4;
+constexpr size_t polygon_parameters = 4;
+constexpr size_t max_parameters =
+    std::max({circle_parameters, line_parameters, triangle_parameters, rectangle_parameters, polygon_parameters});
+
+using Parameters = std::span<const double>;
+using Maker = std::optional<Shape> (*)(Parameters);
+
+std::optional<Parameters> RequireSize(Parameters values, size_t size) {
+    return values.size() == size ? std::optional{values} : std::nullopt;
 }
 
-// Безопасный парсинг строки в double (без исключений)
-std::optional<double> ParseDouble(std::string_view s) {
-    double value = 0.0;
-    auto result = std::from_chars(s.data(), s.data() + s.size(), value);
-    if (result.ec == std::errc{} && result.ptr == s.data() + s.size()) {
-        return value;
+std::optional<double> RequirePositive(double value) { return value > 0 ? std::optional{value} : std::nullopt; }
+
+std::optional<int> RequireIntegerAtLeast(double value, int minimum) {
+    if (value >= minimum && value <= std::numeric_limits<int>::max() && std::trunc(value) == value) {
+        return static_cast<int>(value);
     }
     return std::nullopt;
 }
 
-// Парсит строку в вектор double
-std::optional<std::vector<double>> ParseDoubles(std::string_view s) {
-    if (s.empty()) return std::nullopt;
-    auto tokens = SplitIntoWords(s);
-    if (tokens.empty()) return std::nullopt;
+std::optional<Shape> MakeCircle(Parameters values) {
+    return RequireSize(values, circle_parameters).and_then([](Parameters v) {
+        return RequirePositive(v[2]).transform([v](double radius) -> Shape { return Circle{{v[0], v[1]}, radius}; });
+    });
+}
 
-    std::vector<double> result;
-    result.reserve(tokens.size());
+std::optional<Shape> MakeLine(Parameters values) {
+    return RequireSize(values, line_parameters).transform([](Parameters v) -> Shape {
+        return Line{{v[0], v[1]}, {v[2], v[3]}};
+    });
+}
 
-    for (auto token : tokens) {
-        auto num = ParseDouble(token);
-        if (!num.has_value()) {
+std::optional<Shape> MakeTriangle(Parameters values) {
+    return RequireSize(values, triangle_parameters).transform([](Parameters v) -> Shape {
+        return Triangle{{v[0], v[1]}, {v[2], v[3]}, {v[4], v[5]}};
+    });
+}
+
+std::optional<Shape> MakeRectangle(Parameters values) {
+    return RequireSize(values, rectangle_parameters)
+        .and_then([](Parameters v) { return RequirePositive(v[2]); })
+        .and_then([values](double) { return RequirePositive(values[3]); })
+        .transform([values](double height) -> Shape { return Rectangle{{values[0], values[1]}, values[2], height}; });
+}
+
+std::optional<Shape> MakePolygon(Parameters values) {
+    return RequireSize(values, polygon_parameters)
+        .and_then([](Parameters v) { return RequirePositive(v[2]); })
+        .and_then([values](double) { return RequireIntegerAtLeast(values[3], min_polygon_vertices); })
+        .transform([values](int sides) -> Shape { return RegularPolygon{{values[0], values[1]}, values[2], sides}; });
+}
+
+std::optional<Maker> GetMaker(std::string_view type) {
+    static constexpr std::pair<std::string_view, Maker> makers[] = {{"circle", MakeCircle},
+                                                                    {"line", MakeLine},
+                                                                    {"triangle", MakeTriangle},
+                                                                    {"rectangle", MakeRectangle},
+                                                                    {"polygon", MakePolygon}};
+    const auto it = std::ranges::find(makers, type, &std::pair<std::string_view, Maker>::first);
+    return it == std::end(makers) ? std::nullopt : std::optional{it->second};
+}
+
+std::optional<double> ParseDouble(std::string_view token) {
+    double value{};
+    const auto [end, error] = std::from_chars(token.data(), token.data() + token.size(), value);
+    if (error != std::errc{} || end != token.data() + token.size() || !std::isfinite(value)) {
+        return std::nullopt;
+    }
+    return value;
+}
+
+constexpr bool IsSpace(char c) {
+    constexpr std::string_view whitespace = " \t\r\n\f\v";
+    return whitespace.contains(c);
+}
+
+std::optional<std::vector<double>> ParseDoubles(std::string_view input) {
+    auto words = input |
+                 std::views::chunk_by([](char a, char b) { return IsSpace(a) == IsSpace(b); }) |
+                 std::views::filter([](auto word) { return !IsSpace(word.front()); });
+    auto numbers = words |
+                   std::views::take(max_parameters + 1) |
+                   std::views::transform([](auto word) { return ParseDouble(std::string_view{word}); });
+    using Values = std::optional<std::vector<double>>;
+    return std::ranges::fold_left(numbers, Values{std::in_place}, [](Values values, auto number) -> Values {
+        if (!values || !number || values->size() == max_parameters) {
             return std::nullopt;
         }
-        result.push_back(*num);
-    }
-    return result;
+        values->push_back(*number);
+        return values;
+    });
 }
 
-// Проверяет размер вектора и возвращает его, если совпадает
-std::optional<std::vector<double>> RequireSize(const std::vector<double>& v, size_t expected) {
-    return (v.size() == expected) ? std::make_optional(v) : std::nullopt;
-}
-
-// Проверяет, что значение > 0
-std::optional<double> RequirePositive(double x) {
-    return (x > 0) ? std::make_optional(x) : std::nullopt;
-}
-
-// Проверяет, что double представляет целое число >= min_value
-std::optional<int> RequireIntegerAtLeast(double d, int min_value) {
-    int i = static_cast<int>(d);
-    if (static_cast<double>(i) == d && i >= min_value) {
-        return i;
-    }
-    return std::nullopt;
-}
-
-// Конструкторы фигур
-
-/**
-    @brief Создаёт круг из параметров
-    @note Пример того как могла бы выглядеть эта функция:
-        if (v.size() != 3) return std::nullopt;
-        if (v[2] <= 0) return std::nullopt; // радиус должен быть > 0
-        return Circle{{v[0], v[1]}, v[2]};
-*/
-std::optional<Shape> MakeCircle(const std::vector<double>& v) {
-    //Ваш код здесь
-}
-
-/**
-    @brief Создаёт линию из параметров
-    @note Пример того как могла бы выглядеть эта функция:
-        if (v.size() != 4) return std::nullopt;
-        return Line{{v[0], v[1]}, {v[2], v[3]}};
-*/
-std::optional<Shape> MakeLine(const std::vector<double>& v) {
-    //Ваш код здесь
-}
-
-/**
-    @brief Создаёт треугольник из параметров
-    @note Пример того как могла бы выглядеть эта функция:
-        if (v.size() != 6) return std::nullopt;
-        return Triangle{{v[0], v[1]}, {v[2], v[3]}, {v[4], v[5]}};
-*/
-std::optional<Shape> MakeTriangle(const std::vector<double>& v) {
-    //Ваш код здесь
-}
-
-/**
-    @brief Создаёт прямоугольник из параметров
-    @note Пример того как могла бы выглядеть эта функция:
-        if (v.size() != 4) return std::nullopt;
-        if (v[2] <= 0 || v[3] <= 0) return std::nullopt; // ширина/высота > 0
-        return Rectangle{{v[0], v[1]}, v[2], v[3]};
-*/
-std::optional<Shape> MakeRectangle(const std::vector<double>& v) {
-    //Ваш код здесь
-}
-
-/**
-    @brief Создаёт правильный многоугольник из параметров
-    @note Пример того как могла бы выглядеть эта функция:
-        if (v.size() != 4) return std::nullopt;
-        if (v[2] <= 0) return std::nullopt; // радиус > 0
-        auto sides_opt = parse_double(std::to_string(v[3])); // v[3] — double, но sides — целое
-        if (!sides_opt.has_value()) return std::nullopt;
-        int sides = static_cast<int>(v[3]);
-        if (sides != v[3] || sides < 3) return std::nullopt; // должно быть целым и >=3
-        return RegularPolygon{{v[0], v[1]}, v[2], sides};
-*/
-std::optional<Shape> MakePolygon(const std::vector<double>& v) {
-    //Ваш код здесь
-}
-
-// Парсинг одной фигуры
 std::optional<Shape> ParseSingleShape(std::string_view token) {
-    auto parts = SplitIntoWords(token);
-    if (parts.empty()) return std::nullopt;
-
-    std::string_view type = parts[0];
-    std::string param_str;
-    for (auto i : std::views::iota(1u, parts.size())) {
-        if (!param_str.empty()) param_str += ' ';
-        param_str += std::string(parts[i]);
-    }
-
-    // Выбираем конструктор по имени
-    auto get_maker = [](std::string_view t) 
-        -> std::optional<std::function<std::optional<Shape>(const std::vector<double>&)>> {
-        if (t == "circle")   return MakeCircle;
-        if (t == "line")     return MakeLine;
-        if (t == "triangle") return MakeTriangle;
-        if (t == "rectangle")return MakeRectangle;
-        if (t == "polygon")  return MakePolygon;
-        return std::nullopt;
-    };
-
-    //Обратите внимание на код ниже
-    return get_maker(type)
-        .and_then([&](auto maker) {
-            return ParseDoubles(param_str)
-                .and_then(maker);
-        });
+    const auto start = std::ranges::find_if_not(token, IsSpace);
+    const auto end = std::ranges::find_if(start, token.end(), IsSpace);
+    return GetMaker(std::string_view{start, end}).and_then([&](Maker maker) {
+        return ParseDoubles(std::string_view{end, token.end()}).and_then(maker);
+    });
 }
+
+}  // namespace
 
 std::vector<Shape> ParseShapes(std::string_view input) {
-    std::vector<Shape> result;
-
-    // Разделяем по ';'
-    size_t start = 0;
-    size_t end = 0;
-    while (start < input.size()) {
-        end = input.find(';', start);
-        if (end == std::string_view::npos) end = input.size();
-
-        std::string_view token = input.substr(start, end - start);
-        // Убираем пробелы по краям
-        while (!token.empty() && std::isspace(static_cast<unsigned char>(token.front()))) token.remove_prefix(1);
-        while (!token.empty() && std::isspace(static_cast<unsigned char>(token.back()))) token.remove_suffix(1);
-
-        if (!token.empty()) {
-            auto shape_opt = ParseSingleShape(token);
-            if (shape_opt.has_value()) {
-                result.push_back(*shape_opt);
-            }
+    constexpr char shape_separator = ';';
+    std::vector<Shape> shapes;
+    std::ranges::for_each(input | std::views::split(shape_separator), [&](auto part) {
+        if (auto shape = ParseSingleShape(std::string_view{part})) {
+            shapes.push_back(std::move(*shape));
         }
-
-        start = end + 1;
-    }
-
-    return result;
+    });
+    return shapes;
 }
 
 std::vector<std::pair<Shape, Shape>> FindAllCollisions(std::span<const Shape> shapes) {
     std::vector<std::pair<Shape, Shape>> collisions;
-
-    /*
-     * Используйте библиотеку ranges, чтобы найти все коллизии между фигурами методом BoundingBoxesOverlap
-     *
-     * Также используйте наиболее эффективный метод добавления объектов в collisions
-     */
-
+    ForEachCollision(shapes, [&](const Shape &first, const Shape &second) { collisions.emplace_back(first, second); });
     return collisions;
 }
 
 std::optional<size_t> FindHighestShape(std::span<const Shape> shapes) {
-
-    /*
-     * Используйте библиотеку ranges, чтобы найти самую высокую фигуру
-     *
-     * Важно: использование ручной итерации по фигурам не разрешается
-     */
-
-    return std::nullopt;
+    auto valid = shapes | std::views::filter(std::not_fn(queries::IsEmpty));
+    const auto highest = std::ranges::max_element(valid, {}, queries::GetHeight).base();
+    if (highest == shapes.end()) {
+        return std::nullopt;
+    }
+    return static_cast<size_t>(highest - shapes.begin());
 }
-}
+
+}  // namespace geometry::utils
